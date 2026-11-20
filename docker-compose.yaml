@@ -48,6 +48,18 @@ services:
           cpus: '4'
           memory: 64G
 
+
+  elasticsearch-indexer:
+    profiles: ["elasticsearch-indexer"]
+    <<: *php-image
+    container_name: "openml-elasticsearch-indexer"
+    environment:
+      ES_ENABLED: true
+      INDEX_ES: true
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+
   nginx:
     build:
       context: config/nginx
