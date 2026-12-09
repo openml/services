@@ -6,12 +6,13 @@ services:
   database:
     image: "mysql:9.5.0-oraclelinux9"
     container_name: "openml-database"
+    restart: unless-stopped
     volumes:
       - /data/openml-storage/openml/mysql:/var/lib/mysql
       - /data/openml-storage/db-input:/db-input
     ports:
       - "3306:3306"
-    command: --innodb-buffer-pool-size=16G
+    command: --innodb-buffer-pool-size=16G --max-connections 400
     env_file: config/database/.env
     healthcheck:
       test: ["CMD", "mysqladmin" ,"ping", "-h", "localhost"]
@@ -30,12 +31,13 @@ services:
     image: docker.elastic.co/elasticsearch/elasticsearch:6.8.23  # This version is not available on arm. Newer version do not play well with the PHP code. See https://github.com/openml/OpenML/tree/feature/elasticsearch8
     container_name: "openml-elasticsearch"
     platform: "linux/amd64"
+    restart: unless-stopped
     ports:
       - "9200:9200"  # also known as /es (nginx)
       - "9300:9300"
     env_file: config/elasticsearch/.env
     volumes:
-      - /data/openml-storage/openml/mysql:/var/lib/mysql
+      - /data/openml-storage/openml/es/data:/usr/share/elasticsearch/data
     healthcheck:
       test: curl -A "healthcheck" 127.0.0.1:9200/_cluster/health | grep -e "green"
       start_period: 30s
@@ -63,16 +65,26 @@ services:
   nginx:
     build:
       context: config/nginx
+    restart: unless-stopped
     volumes:
       - /data/openml-storage/openml/nginx/shared.conf:/etc/nginx/shared.conf
       - /data/openml-storage/openml/nginx/conf.d:/etc/nginx/conf.d
       - /data/openml-storage/openml/certbot/www:/var/www/certbot/
       - /data/openml-storage/openml/certbot/conf/:/etc/nginx/ssl/
-      - ./logs/nginx:/var/log/nginx
+      - /data/openml-storage/logs/nginx:/var/log/nginx
     container_name: openml-nginx
     ports:
       - "80:80"
       - "443:443"
+    networks:
+      default:
+        ipv4_address: 172.28.0.2
+        aliases:
+          - openml.org
+          - www.openml.org
+          - docs.openml.org
+          - es.openml.org
+
 
   certbot:
     profiles: [certbot]
@@ -84,6 +96,7 @@ services:
   php-api:
     <<: *php-image
     container_name: "openml-php-rest-api"
+    restart: unless-stopped
     ports:
       - "8080:80"  # also known as /api (nginx)
     depends_on:
@@ -105,7 +118,8 @@ services:
           memory: 16G
 
   frontend:
-    image: openml/frontend:v2.1.10
+    image: openml/frontend:v2.1.12
+    restart: unless-stopped
     container_name: "openml-frontend"
     ports:
       - "8081:5000"  # also known as / (nginx)
@@ -114,6 +128,7 @@ services:
   object-storage:
     image: chrislusf/seaweedfs:4.48
     container_name: "openml-object-storage"
+    restart: unless-stopped
     ports:
       - "8333:8333"  # also known as /s3 (nginx)
       - "8888:8888"
@@ -126,6 +141,7 @@ services:
   croissants:
     image: "openml/croissant-converter:v1.5.0"
     container_name: "openml-croissant-converter"
+    restart: unless-stopped
     env_file: config/croissant-converter/.env
     ports:
       - "8001:8001"
